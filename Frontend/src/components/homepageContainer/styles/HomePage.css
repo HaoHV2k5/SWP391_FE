@@ -1,0 +1,290 @@
+/* ===========================================
+   HOMEPAGE STYLES
+   File: src/pages/HomePage.jsx
+   =========================================== */
+
+/* Hero Section */
+.hero input[type="text"] {
+  border: 2px solid #2196f3;
+  background: #fff;
+  color: #222;
+  font-size: 1.1rem;
+  font-weight: 500;
+  transition: border 0.2s, box-shadow 0.2s;
+}
+.hero input[type="text"]:focus {
+  border: 2px solid #222;
+  box-shadow: 0 0 0 2px #2196f388;
+}
+
+/* Section titles */
+.homepage h2 {
+  color: #2196f3 !important;
+  font-weight: 900;
+  letter-spacing: 1px;
+}
+
+/* ===========================================
+   HOMEPAGE LAYOUT STYLES
+   File: src/pages/HomePage.jsx
+   =========================================== */
+
+/* Homepage specific styles */
+.homepage {
+  width: 100%;
+  overflow-x: hidden;
+}
+
+.homepage section {
+  width: 100%;
+  max-width: 100%;
+}
+
+/* ===========================================
+   CARD COMPONENT STYLES
+   File: src/components/homepageContainer/home/ProductCard.jsx
+   =========================================== */
+
+/* Card highlight style */
+.card {
+  border: 2px solid #2196f3;
+  box-shadow: 0 4px 16px #2196f322;
+}
+
+.card {
+  background: #fff;
+  border-radius: 8px;
+  padding: 1.5rem;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--border-color);
+  transition: all 0.3s ease;
+}
+
+.card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+}
+
+/* ===========================================
+   LAYOUT & GRID STYLES
+   File: src/components/homepageContainer/home/ProductGrid.jsx
+   =========================================== */
+
+/* Grid Layout */
+.grid {
+  display: grid;
+  gap: 2rem;
+}
+
+.grid-2 {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+.grid-3 {
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+}
+
+/* ===========================================
+   RESPONSIVE DESIGN FOR HOMEPAGE
+   File: Global responsive styles for homepage components
+   =========================================== */
+
+/* Responsive Design */
+@media (max-width: 768px) {
+  .grid-2,
+  .grid-3 {
+    grid-template-columns: 1fr;
+    gap: 1.2rem;
+  }
+  
+  .card {
+    padding: 1.2rem;
+    border-radius: 8px;
+  }
+  
+  /* Navbar spacing helpers on mobile */
+  .homepage {
+    padding-top: 0;
+  }
+  
+  /* Fix dropdown toggle spacing on small screens */
+  .dropdown-toggle.btn.btn-link {
+    padding-left: 0;
+  }
+  
+  /* Ensure navbar search occupies full width when stacked */
+  .navbar-inner {
+    row-gap: 10px;
+  }
+  .navbar-left,
+  .navbar-right {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  .navbar-center {
+    order: 3;
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .card {
+    padding: 1rem;
+  }
+  
+  /* Tighter paddings for very small screens */
+  .filter-bar-container {
+    padding: 10px;
+  }
+
+  .navbar-left span {
+    font-size: 18px;
+  }
+  .navbar-left img {
+    height: 32px;
+  }
+}
+
+/* Custom Category Dropdown Styles */
+.dropdown-toggle::after {
+  display: none !important;
+}
+
+/* ===========================================
+   NAVBAR STYLES (moved from Navbar.jsx)
+   =========================================== */
+.main-navbar {
+  background: white;
+  padding: 15px 0;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.navbar-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.navbar-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 240px;
+}
+
+.navbar-logo {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.navbar-logo-img {
+  height: 40px;
+  margin-right: 10px;
+}
+
+.navbar-logo-text {
+  font-size: 22px;
+  font-weight: bold;
+  color: #00A86B;
+}
+
+.navbar-center {
+  flex: 1;
+  min-width: 240px;
+  max-width: 900px;
+}
+
+.navbar-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 240px;
+  justify-content: flex-end;
+}
+
+/* ===========================================
+   FILTER BAR STYLES
+   File: src/components/FilterBar.jsx
+   =========================================== */
+
+.filter-bar-container {
+  padding: 15px;
+  background: #fff;
+  border-bottom: 1px solid #eee;
+}
+
+.filter-bar-content {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: fit-content;
+}
+
+.filter-button {
+  padding: 8px 16px;
+  background: #2BB673;
+  color: white;
+  border: none;
+  border-radius: 20px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.filter-button:hover {
+  background: #229a5f;
+}
+
+.filter-button-inactive {
+  background: #f5f5f5;
+  color: #333;
+}
+
+.filter-button-inactive:hover {
+  background: #e0e0e0;
+}
+
+.filter-dropdown-container {
+  position: relative;
+}
+
+.filter-dropdown-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+  z-index: 1000;
+  min-width: 150px;
+}
+
+.filter-dropdown-menu.brand {
+  min-width: 120px;
+}
+
+.filter-dropdown-item {
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  text-align: left;
+}
+
+.filter-dropdown-item:hover {
+  background: #f5f5f5;
+}
