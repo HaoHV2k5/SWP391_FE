@@ -1,22 +1,18 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  Container,
-  Row,
-  Col,
-  Card,
-  Button,
-  Badge,
-  Dropdown,
-  Modal,
-  Spinner,
-  Alert,
-  Form,
-} from "react-bootstrap";
+import { Container, Button, Form, Spinner } from "react-bootstrap";
 import { toast } from "react-toastify";
+import "bootstrap-icons/font/bootstrap-icons.css";
 import MemberHeader from "../../components/member/MemberHeader";
+import PostStatsCards from "../../components/member/PostStatsCards";
+import PostsList from "../../components/member/PostsList";
+import EditProductModal from "../../components/member/EditProductModal";
+import DeleteConfirmationModal from "../../components/member/DeleteConfirmationModal";
 import productService from "../../services/productService";
+import { memberService } from "../../services/memberService";
+import { paymentService } from "../../services/paymentService";
 import "../../styles/member/index.css";
+import "../../styles/member/MyPosts.css";
 
 const MyPosts = ({ user }) => {
   const navigate = useNavigate();
@@ -25,41 +21,113 @@ const MyPosts = ({ user }) => {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedPost, setSelectedPost] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
+  
+  const brands = [
+    { value: "Dibao", label: "Dibao" },
+    { value: "Osakar", label: "Osakar" },
+    { value: "Pega", label: "Pega" },
+    { value: "Vinfast", label: "Vinfast" },
+    { value: "Yadea", label: "Yadea" }
+  ];
+
+  const batteryTypes = [
+    { value: "Lithium-Ion", label: "Lithium-Ion" },
+    { value: "Lithium-Polymer", label: "Lithium-Polymer" },
+    { value: "Lead-Acid", label: "Lead-Acid" },
+    { value: "Nickel-Metal Hydride", label: "Nickel-Metal Hydride" },
+    { value: "Khác", label: "Khác" }
+  ];
+
   const [editFormData, setEditFormData] = useState({
     title: "",
     description: "",
     price: 0,
     productType: "VEHICLE",
+    // Vehicle fields
+    brand: "",
+    model: "",
+    yearManufactured: new Date().getFullYear(),
+    odometer: "",
+    vehicleBatteryType: "",
+    batteryCapacityKWh: "",
+    rangePerChargeKm: "",
+    // Battery fields
+    batteryLevel: 80,
+    batteryBatteryType: "",
+    voltage: "",
+    capacityAh: "",
+    sohPercent: "",
   });
 
   const [posts, setPosts] = useState([]);
   const [loadingPosts, setLoadingPosts] = useState(false);
   const [filteredPosts, setFilteredPosts] = useState([]);
   const [filterStatus, setFilterStatus] = useState("ALL");
+  const [postingProducts, setPostingProducts] = useState(new Set());
+  const hasShownError = useRef(false); // Track xem đã hiển thị lỗi chưa
+  const [currentImageIndexes, setCurrentImageIndexes] = useState({}); // Track current image index for each post
+  const [requireApproval, setRequireApproval] = useState(false); // Track xem user có gói kiểm duyệt không
 
-  const loadPosts = async () => {
+  const loadPosts = useCallback(async (status = "ALL") => {
     setLoadingPosts(true);
     try {
       localStorage.removeItem("recentPendingPost");
-      const username = user?.username || user?.user?.username || user?.email || user?.user?.email;
-      const result = await productService.getMyPosts(username);
+      
+      // Lấy userId từ user object hoặc localStorage
+      const userId = user?.id || user?.user?.id || null;
+      
+      let result;
+      
+      // Chọn API endpoint phù hợp dựa trên filter status
+      if (status === "PENDING") {
+        // Chọn 'Chờ duyệt' → Gọi API lấy pending
+        if (!userId) {
+          throw new Error("Không tìm thấy userId");
+        }
+        result = await productService.getMyPendingPosts(userId);
+      } else if (status === "REJECTED") {
+        // Chọn 'Bị từ chối' → Gọi API lấy rejected
+        if (!userId) {
+          throw new Error("Không tìm thấy userId");
+        }
+        result = await productService.getMyRejectedPosts(userId);
+      } else {
+        // Chọn 'Tất cả trạng thái' hoặc filter khác → Gọi API lấy tất cả
+        // getMyPosts tự động lấy userId từ localStorage nếu không truyền tham số
+        result = await productService.getMyPosts();
+      }
+      
       if (result.success) {
         setPosts(result.data || []);
+        hasShownError.current = false; // Reset flag khi thành công
       } else {
-        toast.error(result.message);
+        // Chỉ hiển thị lỗi 1 lần
+        if (!hasShownError.current) {
+          toast.error(result.message);
+          hasShownError.current = true;
+        }
         setPosts([]);
       }
     } catch (error) {
-      toast.error("Có lỗi xảy ra khi tải danh sách tin đăng");
+      // Chỉ hiển thị lỗi 1 lần
+      if (!hasShownError.current) {
+        toast.error("Có lỗi xảy ra khi tải danh sách tin đăng");
+        hasShownError.current = true;
+      }
       setPosts([]);
     } finally {
       setLoadingPosts(false);
     }
-  };
+  }, [user]);
 
   useEffect(() => {
     let filtered = posts;
-    if (filterStatus !== "ALL") {
+    // Chỉ filter client-side cho các filter khác (không phải ALL, PENDING, REJECTED)
+    if (filterStatus === "ALL" || filterStatus === "PENDING" || filterStatus === "REJECTED") {
+      // Dữ liệu đã được filter từ API rồi
+      filtered = posts;
+    } else {
+      // Các filter khác → Filter client-side
       filtered = filtered.filter((p) => (p.status || "").toUpperCase() === filterStatus);
     }
     setFilteredPosts(filtered);
@@ -80,11 +148,45 @@ const MyPosts = ({ user }) => {
       navigate("/");
       return;
     }
-    loadPosts();
-    const onFocus = () => loadPosts();
+    loadPosts(filterStatus);
+    
+    // Fetch current package để kiểm tra requireApproval
+    const loadCurrentPackage = async () => {
+      try {
+        const result = await paymentService.getCurrentPackage();
+        // Kiểm tra nhiều cấu trúc response có thể có
+        const packageData = result?.data;
+        if (packageData) {
+          // Case 1: requireApproval trong postingPackage object
+          if (packageData.postingPackage?.requireApproval !== undefined) {
+            setRequireApproval(packageData.postingPackage.requireApproval === true);
+          }
+          // Case 2: requireApproval trực tiếp trong response
+          else if (packageData.requireApproval !== undefined) {
+            setRequireApproval(packageData.requireApproval === true);
+          }
+          // Case 3: Không có requireApproval → default false
+          else {
+            setRequireApproval(false);
+          }
+        } else {
+          // Không có package data → default false
+          setRequireApproval(false);
+        }
+      } catch (error) {
+        console.error("Error loading current package:", error);
+        // Nếu không load được package hoặc user chưa có package, default là false
+        setRequireApproval(false);
+      }
+    };
+    loadCurrentPackage();
+    
+    const onFocus = () => {
+      loadPosts(filterStatus);
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [user, navigate]);
+  }, [user, navigate, filterStatus, loadPosts]);
 
   const getStatusColor = (status) => {
     const s = (status || "").toUpperCase();
@@ -177,14 +279,77 @@ const MyPosts = ({ user }) => {
     }
   };
 
-  const handleEditPost = (post) => {
+  const handleEditPost = async (post) => {
+    // Backend tự động xử lý logic kiểm duyệt khi edit:
+    // - Nếu seller có gói kiểm duyệt (requireApproval = true) → Backend sẽ set PENDING và isPosted = false
+    // - Nếu seller có gói không kiểm duyệt (requireApproval = false) → Backend giữ nguyên status
+    // Frontend chỉ cần cho phép edit, Backend sẽ xử lý logic
     setSelectedPost(post);
+    const productType = post.productType || post.category || "VEHICLE";
+    
+    if (productType === "VEHICLE" && post.vehicle) {
+      setEditFormData({
+        title: post.title || post.productName || "",
+        description: post.description || "",
+        price: post.price || 0,
+        productType: productType,
+        // Vehicle fields
+        brand: post.vehicle.brand || "",
+        model: post.vehicle.model || "",
+        yearManufactured: post.vehicle.yearManufactured || new Date().getFullYear(),
+        odometer: post.vehicle.odometer || "",
+        vehicleBatteryType: post.vehicle.batteryType || "",
+        batteryCapacityKWh: post.vehicle.batteryCapacityKWh || "",
+        rangePerChargeKm: post.vehicle.rangePerChargeKm || "",
+        // Battery fields (empty for VEHICLE)
+        batteryLevel: 80,
+        batteryBatteryType: "",
+        voltage: "",
+        capacityAh: "",
+        sohPercent: "",
+      });
+    } else if (productType === "BATTERY" && post.battery) {
+      setEditFormData({
+        title: post.title || post.productName || "",
+        description: post.description || "",
+        price: post.price || 0,
+        productType: productType,
+        // Vehicle fields (empty for BATTERY)
+        brand: post.battery.brand || "",
+        model: post.battery.model || "",
+        yearManufactured: post.battery.yearManufactured || new Date().getFullYear(),
+        odometer: "",
+        vehicleBatteryType: "",
+        batteryCapacityKWh: "",
+        rangePerChargeKm: "",
+        // Battery fields
+        batteryLevel: post.battery.batteryLevel || 80,
+        batteryBatteryType: post.battery.batteryType || "",
+        voltage: post.battery.voltage || "",
+        capacityAh: post.battery.capacityAh || "",
+        sohPercent: post.battery.sohPercent || "",
+      });
+    } else {
+      // Fallback if no vehicle/battery data
     setEditFormData({
       title: post.title || post.productName || "",
       description: post.description || "",
-      price: post.price || post.vehicle?.price || post.battery?.price || 0,
-      productType: post.productType || post.category || "VEHICLE",
-    });
+        price: post.price || 0,
+        productType: productType,
+        brand: "",
+        model: "",
+        yearManufactured: new Date().getFullYear(),
+        odometer: "",
+        vehicleBatteryType: "",
+        batteryCapacityKWh: "",
+        rangePerChargeKm: "",
+        batteryLevel: 80,
+        batteryBatteryType: "",
+        voltage: "",
+        capacityAh: "",
+        sohPercent: "",
+      });
+    }
     setShowEditModal(true);
   };
 
@@ -198,7 +363,41 @@ const MyPosts = ({ user }) => {
   const confirmEdit = async () => {
     setLoading(true);
     try {
-      const result = await productService.updateProduct(selectedPost.id, editFormData);
+      // Prepare update data with vehicle/battery objects
+      const updateData = {
+        title: editFormData.title,
+        description: editFormData.description || "",
+        price: editFormData.price,
+        productType: editFormData.productType,
+      };
+
+      // Add vehicle or battery object based on productType
+      if (editFormData.productType === "VEHICLE") {
+        updateData.vehicle = {
+          brand: editFormData.brand || "",
+          model: editFormData.model || "",
+          yearManufactured: editFormData.yearManufactured,
+          odometer: editFormData.odometer ? parseInt(editFormData.odometer) : null,
+          batteryType: editFormData.vehicleBatteryType || null,
+          batteryCapacityKWh: editFormData.batteryCapacityKWh ? parseFloat(editFormData.batteryCapacityKWh) : null,
+          rangePerChargeKm: editFormData.rangePerChargeKm ? parseInt(editFormData.rangePerChargeKm) : null,
+        };
+        updateData.battery = null;
+      } else if (editFormData.productType === "BATTERY") {
+        updateData.battery = {
+          brand: editFormData.brand || "",
+          model: editFormData.model || "",
+          yearManufactured: editFormData.yearManufactured,
+          batteryLevel: editFormData.batteryLevel || 80,
+          batteryType: editFormData.batteryBatteryType || null,
+          voltage: editFormData.voltage ? parseFloat(editFormData.voltage) : null,
+          capacityAh: editFormData.capacityAh ? parseFloat(editFormData.capacityAh) : null,
+          sohPercent: editFormData.sohPercent ? parseInt(editFormData.sohPercent) : null,
+        };
+        updateData.vehicle = null;
+      }
+
+      const result = await productService.updateProduct(selectedPost.id, updateData);
       if (result.success) {
         await loadPosts();
         toast.success("Cập nhật tin đăng thành công!");
@@ -214,44 +413,74 @@ const MyPosts = ({ user }) => {
     }
   };
 
-  const handleRepost = async (postId) => {
-    setLoading(true);
+  const handlePostProduct = async (productId) => {
     try {
-      await loadPosts();
-      toast.success("Đăng lại tin thành công! Tin đăng đang chờ duyệt.");
-    } catch (error) {
-      toast.error("Có lỗi xảy ra khi đăng lại tin!");
+      setPostingProducts(prev => new Set(prev).add(productId));
+      
+      const result = await memberService.postProduct(productId);
+      
+      if (result.success) {
+        toast.success(result.message || "Đã POST sản phẩm thành công!");
+        // Reload danh sách để cập nhật trạng thái
+        await loadPosts();
+      } else {
+        toast.error(result.message || "Không thể POST sản phẩm");
+      }
+    } catch (err) {
+      toast.error("Lỗi khi POST sản phẩm");
     } finally {
-      setLoading(false);
+      setPostingProducts(prev => {
+        const newSet = new Set(prev);
+        newSet.delete(productId);
+        return newSet;
+      });
     }
   };
 
-  const handleTabChange = (tabId) => {
-    switch (tabId) {
-      case "dashboard":
-        navigate("/account");
-        break;
-      case "my-posts":
-        navigate("/member/my-posts");
-        break;
-      case "saved-posts":
-        navigate("/member/saved-posts");
-        break;
-      case "search-history":
-        navigate("/member/search-history");
-        break;
-      case "view-history":
-        navigate("/member/view-history");
-        break;
-      case "orders":
-        navigate("/member/orders");
-        break;
-      case "profile":
-        navigate("/member/profile");
-        break;
-      default:
-        navigate("/account");
+  // Handle image navigation
+  const handlePrevImage = (postId, images) => {
+    setCurrentImageIndexes(prev => {
+      const currentIndex = prev[postId] || 0;
+      const newIndex = currentIndex === 0 ? images.length - 1 : currentIndex - 1;
+      return { ...prev, [postId]: newIndex };
+    });
+  };
+
+  const handleNextImage = (postId, images) => {
+    setCurrentImageIndexes(prev => {
+      const currentIndex = prev[postId] || 0;
+      const newIndex = currentIndex === images.length - 1 ? 0 : currentIndex + 1;
+      return { ...prev, [postId]: newIndex };
+    });
+  };
+
+  // Get images array for a post
+  const getPostImages = (post) => {
+    const images = [];
+    
+    // Add images from imageUrls array
+    if (post.imageUrls && Array.isArray(post.imageUrls) && post.imageUrls.length > 0) {
+      images.push(...post.imageUrls);
     }
+    // Add single image if exists
+    else if (post.image) {
+      images.push(post.image);
+    }
+    // Add vehicle image
+    else if (post.vehicle?.image) {
+      images.push(post.vehicle.image);
+    }
+    // Add battery image
+    else if (post.battery?.image) {
+      images.push(post.battery.image);
+    }
+    // Add from images array
+    else if (post.images && Array.isArray(post.images) && post.images.length > 0) {
+      images.push(...post.images);
+    }
+
+    // Return images or placeholder
+    return images.length > 0 ? images : ["data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWxsPSIjZGRkIi8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGZvbnQtc2l6ZT0iMTQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiM5OTkiPk5vIEltYWdlPC90ZXh0Pjwvc3ZnPg=="];
   };
 
   if (isCheckingAuth) {
@@ -279,87 +508,8 @@ const MyPosts = ({ user }) => {
         {/* Header */}
         <MemberHeader activeTab="my-posts" />
 
-        {/* Stats Cards */}
-        <Row className="g-4 mb-4">
-          <Col lg={3} md={6}>
-            <Card
-              className="text-white border-0 h-100"
-              style={{
-                background: "linear-gradient(135deg, #ffc107 0%, #ffb300 100%)",
-              }}
-            >
-              <Card.Body className="text-center p-3">
-                <h4 className="fw-bold mb-1">
-                  {
-                    posts.filter(
-                      (p) => (p.status || "").toUpperCase() === "PENDING"
-                    ).length
-                  }
-                </h4>
-                <small className="opacity-75">Tin chờ duyệt</small>
-              </Card.Body>
-            </Card>
-          </Col>
-          <Col lg={3} md={6}>
-            <Card
-              className="text-white border-0 h-100"
-              style={{
-                background: "linear-gradient(135deg, #17a2b8 0%, #138496 100%)",
-              }}
-            >
-              <Card.Body className="text-center p-3">
-                <h4 className="fw-bold mb-1">
-                  {
-                    posts.filter(
-                      (p) => (p.status || "").toUpperCase() === "STAFF_APPROVED"
-                    ).length
-                  }
-                </h4>
-                <small className="opacity-75">Đã duyệt Staff</small>
-              </Card.Body>
-            </Card>
-          </Col>
-          <Col lg={3} md={6}>
-            <Card
-              className="text-white border-0 h-100"
-              style={{
-                background: "linear-gradient(135deg, #00A86B 0%, #2BB673 100%)",
-              }}
-            >
-              <Card.Body className="text-center p-3">
-                <h4 className="fw-bold mb-1">
-                  {
-                    posts.filter(
-                      (p) =>
-                        (p.status || "").toUpperCase() === "ADMIN_APPROVED" ||
-                        (p.status || "").toUpperCase() === "ACTIVE"
-                    ).length
-                  }
-                </h4>
-                <small className="opacity-75">Đã duyệt/Hiển thị</small>
-              </Card.Body>
-            </Card>
-          </Col>
-          <Col lg={3} md={6}>
-            <Card
-              className="text-white border-0 h-100"
-              style={{
-                background: "linear-gradient(135deg, #dc3545 0%, #c82333 100%)",
-              }}
-            >
-              <Card.Body className="text-center p-3">
-                <h4 className="fw-bold mb-1">
-                  {
-                    posts.filter(
-                      (p) => (p.status || "").toUpperCase() === "REJECTED"
-                    ).length
-                  }
-                </h4>
-                <small className="opacity-75">Bị từ chối</small>
-              </Card.Body>
-            </Card>
-          </Col>
-        </Row>
+        {/* Stats Cards - Chỉ hiển thị nếu user có gói kiểm duyệt */}
+        {requireApproval && <PostStatsCards posts={posts} />}
 
         {/* Action Bar với Filter */}
         <div className="mb-4">
@@ -376,354 +526,69 @@ const MyPosts = ({ user }) => {
             </Button>
           </div>
 
-          <div>
-            <Form.Select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              size="sm"
-              style={{ maxWidth: "250px" }}
-            >
-              <option value="ALL">Tất cả trạng thái</option>
-              <option value="PENDING">Chờ duyệt</option>
-              <option value="STAFF_APPROVED">Đã duyệt Staff</option>
-              <option value="ACTIVE">Đang hiển thị</option>
-              <option value="REJECTED">Bị từ chối</option>
-            </Form.Select>
-          </div>
+          {/* Dropdown Filter - Chỉ hiển thị nếu user có gói kiểm duyệt */}
+          {requireApproval && (
+            <div>
+              <Form.Select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                size="sm"
+                style={{ maxWidth: "250px" }}
+              >
+                <option value="ALL">Tất cả trạng thái</option>
+                <option value="PENDING">Chờ duyệt</option>
+                <option value="STAFF_APPROVED">Đã duyệt Staff</option>
+                <option value="ADMIN_APPROVED">Đã duyệt Admin</option>
+                <option value="ACTIVE">Đang hiển thị</option>
+                <option value="REJECTED">Bị từ chối</option>
+              </Form.Select>
+            </div>
+          )}
         </div>
 
         {/* Posts List */}
-        {loadingPosts ? (
-          <div className="text-center py-5">
-            <Spinner animation="border" variant="success" className="mb-3" />
-            <p className="text-muted">Đang tải danh sách tin đăng...</p>
-          </div>
-        ) : filteredPosts.length === 0 ? (
-          <Alert variant="info" className="text-center py-5">
-            {posts.length === 0 ? (
-              <>
-                <h5>Bạn chưa có tin đăng nào</h5>
-                <p className="mb-3">
-                  Hãy đăng tin đầu tiên để bắt đầu bán hàng!
-                </p>
-                <Button variant="success" onClick={() => navigate("/post-ad")}>
-                  Đăng tin ngay
-                </Button>
-              </>
-            ) : (
-              <p className="mb-0">
-                Không tìm thấy tin đăng phù hợp với bộ lọc.
-              </p>
-            )}
-          </Alert>
-        ) : (
-          <Row className="g-4">
-            {filteredPosts.map((post) => (
-              <Col lg={6} key={post.id}>
-                <Card className="h-100 shadow-sm border-0">
-                  <Row className="g-0 h-100">
-                    <Col md={4}>
-                      <div
-                        className="h-100 bg-light d-flex align-items-center justify-content-center"
-                        style={{
-                          backgroundImage: `url(${
-                            post.image ||
-                            post.vehicle?.image ||
-                            post.battery?.image ||
-                            post.images?.[0]
-                          })`,
-                          backgroundSize: "cover",
-                          backgroundPosition: "center",
-                          minHeight: "200px",
-                        }}
-                      >
-                        {!(
-                          post.image ||
-                          post.vehicle?.image ||
-                          post.battery?.image ||
-                          post.images?.[0]
-                        ) && <span className="text-muted">📷</span>}
-                      </div>
-                    </Col>
-                    <Col md={8}>
-                      <Card.Body className="p-3 d-flex flex-column h-100">
-                        <div className="flex-grow-1">
-                          <div className="d-flex justify-content-between align-items-start mb-2">
-                            <Badge
-                              bg={getStatusColor(post.status)}
-                              className="mb-2"
-                            >
-                              {getStatusText(post.status)}
-                            </Badge>
-                            <Dropdown align="end">
-                              <Dropdown.Toggle
-                                variant="link"
-                                className="text-muted p-0 border-0"
-                                style={{ fontSize: "20px" }}
-                              >
-                                ⋮
-                              </Dropdown.Toggle>
-                              <Dropdown.Menu style={{ minWidth: "150px" }}>
-                                <Dropdown.Item
-                                  onClick={() => handleEditPost(post)}
-                                >
-                                  Chỉnh sửa
-                                </Dropdown.Item>
-                                {(post.status === "expired" ||
-                                  post.status === "sold") && (
-                                  <Dropdown.Item
-                                    onClick={() => handleRepost(post.id)}
-                                  >
-                                    Đăng lại
-                                  </Dropdown.Item>
-                                )}
-                                <Dropdown.Divider />
-                                <Dropdown.Item
-                                  className="text-danger"
-                                  onClick={() => handleDeletePost(post)}
-                                >
-                                  Xóa tin
-                                </Dropdown.Item>
-                              </Dropdown.Menu>
-                            </Dropdown>
-                          </div>
-
-                          <h6 className="card-title text-truncate mb-2">
-                            {post.title ||
-                              post.productName ||
-                              "Không có tiêu đề"}
-                          </h6>
-                           <p className="text-success fw-bold mb-2">
-                             {formatCurrency(
-                               post.price ||
-                                 post.vehicle?.price ||
-                                 post.battery?.price ||
-                                 0
-                             )}
-                           </p>
-                           <p className="text-muted small mb-2">
-                             {post.location || post.address || post.sellerAddress || ""}
-                             {(post.location || post.address || post.sellerAddress) && " • "}
-                             {post.category || post.productType || ""}
-                           </p>
-
-                          <div className="d-flex justify-content-between text-muted small">
-                            <span>{post.views || 0} lượt xem</span>
-                            <span>{post.likes || 0} lượt thích</span>
-                          </div>
-                        </div>
-
-                        <div className="mt-3 pt-2 border-top">
-                          <div className="d-flex justify-content-between text-muted small">
-                            <span>
-                              {formatDate(
-                                post.createdDate ||
-                                  post.createdAt ||
-                                  post.dateCreated
-                              ) && `Đăng: ${formatDate(
-                                post.createdDate ||
-                                  post.createdAt ||
-                                  post.dateCreated
-                              )}`}
-                            </span>
-                            <span>
-                              {formatDate(
-                                post.expiryDate ||
-                                  post.expiredAt ||
-                                  post.dateExpired
-                              ) && `Hết hạn: ${formatDate(
-                                post.expiryDate ||
-                                  post.expiredAt ||
-                                  post.dateExpired
-                              )}`}
-                            </span>
-                          </div>
-                        </div>
-                      </Card.Body>
-                    </Col>
-                  </Row>
-                </Card>
-              </Col>
-            ))}
-          </Row>
-        )}
+        <PostsList
+          loadingPosts={loadingPosts}
+          posts={posts}
+          filteredPosts={filteredPosts}
+          currentImageIndexes={currentImageIndexes}
+          postingProducts={postingProducts}
+          getPostImages={getPostImages}
+          handlePrevImage={handlePrevImage}
+          handleNextImage={handleNextImage}
+          handleEditPost={handleEditPost}
+          handleDeletePost={handleDeletePost}
+          handlePostProduct={handlePostProduct}
+          getStatusText={getStatusText}
+          getStatusColor={getStatusColor}
+          formatDate={formatDate}
+          formatCurrency={formatCurrency}
+          navigate={navigate}
+        />
       </div>
 
       {/* Delete Confirmation Modal */}
-      <Modal
+      <DeleteConfirmationModal
         show={showDeleteModal}
         onHide={() => setShowDeleteModal(false)}
-        centered
-      >
-        <Modal.Header closeButton>
-          <Modal.Title>Xác nhận xóa tin đăng</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          <p>Bạn có chắc chắn muốn xóa tin đăng này không?</p>
-          {selectedPost && (
-            <div className="bg-light p-3 rounded">
-              <strong>
-                {selectedPost.title ||
-                  selectedPost.productName ||
-                  "Không có tiêu đề"}
-              </strong>
-              <br />
-              <span className="text-success">
-                {formatCurrency(
-                  selectedPost.price ||
-                    selectedPost.vehicle?.price ||
-                    selectedPost.battery?.price ||
-                    0
-                )}
-              </span>
-            </div>
-          )}
-          <Alert variant="warning" className="mt-3 mb-0">
-            <small>Hành động này không thể hoàn tác!</small>
-          </Alert>
-        </Modal.Body>
-        <Modal.Footer>
-          <Button
-            variant="light"
-            onClick={() => setShowDeleteModal(false)}
-            style={{
-              backgroundColor: "white",
-              border: "1px solid black",
-              color: "black",
-            }}
-          >
-            Hủy
-          </Button>
-          <Button variant="danger" onClick={confirmDelete} disabled={loading}>
-            {loading ? (
-              <>
-                <Spinner animation="border" size="sm" className="me-2" />
-                Đang xóa...
-              </>
-            ) : (
-              "Xóa tin đăng"
-            )}
-          </Button>
-        </Modal.Footer>
-      </Modal>
+        loading={loading}
+        selectedPost={selectedPost}
+        onConfirm={confirmDelete}
+        formatCurrency={formatCurrency}
+      />
 
       {/* Edit Product Modal */}
-      <Modal
+      <EditProductModal
         show={showEditModal}
         onHide={() => setShowEditModal(false)}
-        centered
-        size="lg"
-      >
-        <Modal.Header closeButton>
-          <Modal.Title>Chỉnh sửa tin đăng</Modal.Title>
-        </Modal.Header>
-        <Modal.Body>
-          {selectedPost && (
-            <Form>
-              <Form.Group className="mb-3">
-                <Form.Label>
-                  Tiêu đề <span className="text-danger">*</span>
-                </Form.Label>
-                <Form.Control
-                  type="text"
-                  value={editFormData.title}
-                  onChange={(e) =>
-                    handleEditFormChange("title", e.target.value)
-                  }
-                  placeholder="Nhập tiêu đề sản phẩm"
-                  maxLength={255}
-                />
-              </Form.Group>
+        loading={loading}
+        editFormData={editFormData}
+        onFormChange={handleEditFormChange}
+        onSubmit={confirmEdit}
+        brands={brands}
+        batteryTypes={batteryTypes}
+      />
 
-              <Form.Group className="mb-3">
-                <Form.Label>Mô tả</Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={4}
-                  value={editFormData.description}
-                  onChange={(e) =>
-                    handleEditFormChange("description", e.target.value)
-                  }
-                  placeholder="Nhập mô tả chi tiết sản phẩm"
-                  maxLength={1000}
-                />
-              </Form.Group>
-
-              <Row>
-                <Col md={6}>
-                  <Form.Group className="mb-3">
-                    <Form.Label>
-                      Giá (VNĐ) <span className="text-danger">*</span>
-                    </Form.Label>
-                    <Form.Control
-                      type="number"
-                      value={editFormData.price}
-                      onChange={(e) =>
-                        handleEditFormChange(
-                          "price",
-                          parseFloat(e.target.value) || 0
-                        )
-                      }
-                      placeholder="Nhập giá sản phẩm"
-                    />
-                  </Form.Group>
-                </Col>
-                <Col md={6}>
-                  <Form.Group className="mb-3">
-                    <Form.Label>
-                      Loại sản phẩm <span className="text-danger">*</span>
-                    </Form.Label>
-                    <Form.Select
-                      value={editFormData.productType}
-                      onChange={(e) =>
-                        handleEditFormChange("productType", e.target.value)
-                      }
-                    >
-                      <option value="VEHICLE">Xe điện</option>
-                      <option value="BATTERY">Pin/Ắc quy</option>
-                    </Form.Select>
-                  </Form.Group>
-                </Col>
-              </Row>
-
-              <Alert variant="info" className="mb-0">
-                <small>
-                  <strong>Lưu ý:</strong> Chỉ có thể chỉnh sửa thông tin cơ bản.
-                  Để thay đổi hình ảnh, vui lòng tạo tin đăng mới.
-                </small>
-              </Alert>
-            </Form>
-          )}
-        </Modal.Body>
-        <Modal.Footer>
-          <Button
-            variant="light"
-            onClick={() => setShowEditModal(false)}
-            disabled={loading}
-            style={{
-              backgroundColor: "white",
-              border: "1px solid black",
-              color: "black",
-            }}
-          >
-            Hủy
-          </Button>
-          <Button
-            variant="success"
-            onClick={confirmEdit}
-            disabled={loading || !editFormData.title || editFormData.price <= 0}
-          >
-            {loading ? (
-              <>
-                <Spinner animation="border" size="sm" className="me-2" />
-                Đang lưu...
-              </>
-            ) : (
-              "Lưu thay đổi"
-            )}
-          </Button>
-        </Modal.Footer>
-      </Modal>
     </Container>
   );
 };

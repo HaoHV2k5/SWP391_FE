@@ -3,6 +3,23 @@ import { Link } from "react-router-dom";
 import { QrCode, Youtube, Facebook, MessageCircle } from "lucide-react";
 
 const FooterColumn = ({ title, type, data, className = "" }) => {
+  // Helper function to map footer items to HTML pages
+  const getLinkPath = (item) => {
+    const linkMap = {
+      "Giới thiệu": "/supportpage/about.html",
+      "Quy chế hoạt động sàn": "/supportpage/terms.html",
+      "Giải quyết tranh chấp": "/supportpage/dispute.html",
+      "Tuyển dụng": "/supportpage/careers.html",
+      "Truyền thông": "/supportpage/media.html",
+      "Blog": "/supportpage/blog.html",
+      "Trung tâm trợ giúp": "/supportpage/help.html",
+      "An toàn mua bán": "/supportpage/safety.html",
+      "Liên hệ hỗ trợ": "/supportpage/contact.html",
+      "Chính sách bảo mật": "/supportpage/privacy.html"
+    };
+    return linkMap[item] || "#";
+  };
+
   const renderContent = () => {
     switch (type) {
       case "payment":
@@ -37,11 +54,25 @@ const FooterColumn = ({ title, type, data, className = "" }) => {
           <div>
             <h4 className="footer-column-title">{title}</h4>
             <div className="footer-links">
-              {data.map((item, index) => (
-                <Link key={index} to="#" className="footer-link">
-                  {item}
-                </Link>
-              ))}
+              {data.map((item, index) => {
+                const linkTo = getLinkPath(item);
+                
+                return (
+                  <a 
+                    key={index} 
+                    href={linkTo} 
+                    className="footer-link"
+                    onClick={(e) => {
+                      if (linkTo !== "#") {
+                        e.preventDefault();
+                        window.location.href = linkTo;
+                      }
+                    }}
+                  >
+                    {item}
+                  </a>
+                );
+              })}
             </div>
           </div>
         );
@@ -51,11 +82,25 @@ const FooterColumn = ({ title, type, data, className = "" }) => {
           <div>
             <h4 className="footer-column-title-large">{title}</h4>
             <div className="footer-links-large">
-              {data.map((item, index) => (
-                <Link key={index} to="#" className="footer-link">
-                  {item}
-                </Link>
-              ))}
+              {data.map((item, index) => {
+                const linkTo = getLinkPath(item);
+                
+                return (
+                  <a 
+                    key={index} 
+                    href={linkTo} 
+                    className="footer-link"
+                    onClick={(e) => {
+                      if (linkTo !== "#") {
+                        e.preventDefault();
+                        window.location.href = linkTo;
+                      }
+                    }}
+                  >
+                    {item}
+                  </a>
+                );
+              })}
             </div>
           </div>
         );

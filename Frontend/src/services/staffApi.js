@@ -1,50 +1,94 @@
 // src/services/staffApi.js
-import api from "./apiClient"; // axios instance đã có sẵn trong dự án
+import api from "./apiClient";
 
-/* ===== helper chung để lấy message lỗi ===== */
-export const handleApiError = (err, fb) =>
-  err?.response?.data?.message ||
-  err?.response?.data?.error ||
-  err?.message ||
-  fb ||
-  "Có lỗi xảy ra";
+//Helpers
 
-/* ---------- PRODUCTS (Tin đăng) ---------- */
-export const productsApi = {
-  // Danh sách tin đăng PENDING + kèm seller info
-  getPending: () => api.get(`/products/pending/seller/staff`),
-
-  // Duyệt tin → staff-approved
-  approve: (id) => api.post(`/products/${id}/approve/staff`),
-
-  // Từ chối tin + lý do
-  reject: (id, reason) => api.post(`/products/${id}/reject`, { reason }),
-
-  // (tuỳ BE) Thử lấy chi tiết nếu Swagger có endpoint này; nếu không có cũng không sao.
-  getDetail: (id) => api.get(`/products/${id}`),
-
-  updateImages: (id, images) => api.put(`/products/update`, { id, images }), // { id: number, images: string[] }
+/** Thử GET qua nhiều endpoint (404/405 thì thử tiếp, lỗi khác ném ra) */
+const tryGet = async (paths) => {
+  let lastErr;
+  for (const p of paths) {
+    try {
+      return await api.get(p);
+    } catch (e) {
+      const sc = e?.response?.status;
+      if (sc === 404 || sc === 405) {
+        lastErr = e;
+        continue;
+      }
+      // 401/403/5xx: dừng để thấy lỗi thật
+      throw e;
+    }
+  }
+  throw lastErr;
 };
 
-/* ---------- KYC ---------- */
+//KYC API
 export const kycApi = {
-  // Danh sách KYC PENDING
-  getPending: () => api.get(`/kyc/staff`),
+  /** Danh sách hồ sơ KYC chờ duyệt */
+  getPending: () => tryGet(["/kyc/staff", "/admin/kyc/pending"]),
 
-  // Thông tin user của KYC
-  getUserInfo: (id) => api.get(`/kyc/${id}/infor/user`),
-
-  // Duyệt KYC
+  /** Duyệt KYC (đúng swagger) */
   approve: (id) => api.post(`/kyc/${id}/staff/approve`),
 
-  // Từ chối KYC + lý do
-  reject: (id, reason) => api.post(`/kyc/${id}/reject`, { reason }),
+  /**
+   * Từ chối KYC — theo swagger:
+   * POST /kyc/{id}/reject
+   * body: { reason: string }
+   */
+  reject: (id, reasonRaw) => {
+    const reason = String(reasonRaw ?? "").trim();
+    if (!reason) {
+      return Promise.reject(new Error("Reason is required"));
+    }
+    return api.post(
+      `/kyc/${id}/reject`,
+      { reason },
+      { headers: { "Content-Type": "application/json", Accept: "*/*" } }
+    );
+  },
+
+  /** Lấy thông tin user theo KYC id */
+  getUserInfo: (id) => tryGet([`/kyc/${id}/infor/user`, `/kyc/${id}/user`]),
 };
 
-/* ---------- COMPLAINT (khiếu nại) — giống luồng tin đăng ---------- */
-/* Nếu Swagger của bạn có khác path, chỉ cần đổi 3 dòng dưới */
-export const complaintApi = {
-  getPending: () => api.get(`/complaints/pending/staff`),
-  approve: (id) => api.post(`/complaints/${id}/approve/staff`),
-  reject: (id, reason) => api.post(`/complaints/${id}/reject`, { reason }),
+//Products API
+export const productsApi = {
+  getPending: () =>
+    tryGet(["/products/pending/seller/staff", "/staff/products/pending"]),
+  getDetail: (id) => tryGet([`/products/${id}`]),
+  approve: (id) => api.post(`/products/${id}/approve/staff`),
+  reject: (id, reason) => api.post(`/products/${id}/reject`, { reason }),
+};
+
+//Error helper
+export const handleApiError = (err, fallback = "Đã có lỗi") => {
+  const status = err?.response?.status;
+  const data = err?.response?.data;
+
+  let serverMsg = "";
+  if (typeof data === "string") serverMsg = data.slice(0, 200);
+  else if (data?.message) serverMsg = data.message;
+  else if (data?.error) serverMsg = data.error;
+  else if (data?.errors)
+    serverMsg = Array.isArray(data.errors)
+      ? data.errors.join(", ")
+      : JSON.stringify(data.errors);
+
+  if (status === 403 && !serverMsg) serverMsg = "Bạn không có quyền truy cập";
+  if (status === 500 && !serverMsg)
+    serverMsg = "Lỗi máy chủ (500). Hãy kiểm tra log BE cho /kyc/{id}/reject.";
+
+  const msg = serverMsg || err?.message || fallback;
+
+  // log gọn, tránh circular JSON
+  try {
+    console.error("[API ERROR]", {
+      status,
+      data: typeof data === "object" ? JSON.parse(JSON.stringify(data)) : data,
+      message: msg,
+    });
+  } catch {
+    console.error("[API ERROR]", { status, message: msg });
+  }
+  return msg || fallback;
 };

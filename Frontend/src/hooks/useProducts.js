@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import productService from "../services/productService";
+import displayService from "../services/home/displayService";
 
 // Hook tập trung để lấy danh sách sản phẩm từ backend và chuẩn hóa cấu trúc dữ liệu
 export default function useProducts() {
@@ -37,7 +37,7 @@ export default function useProducts() {
       setError("");
       console.log("🔄 HomePage: Fetching products...");
       // Gọi service để lấy danh sách (service sẽ tự xác định endpoint theo quyền)
-      const result = await productService.getPublicList();
+      const result = await displayService.getPublicList();
       console.log("📦 HomePage: API result:", result);
       if (!mounted) return; // Tránh setState khi component đã unmount
       if (result.success) {
@@ -56,7 +56,7 @@ export default function useProducts() {
 
   // Memoized function để chuẩn hóa và lọc dữ liệu sản phẩm
   const products = useMemo(() => {
-    return rawProducts
+    const mapped = rawProducts
       .map((p) => {
         // Chuẩn hóa các trường dữ liệu với fallback values
         const id = p.id || p.productId || p._id;
@@ -81,20 +81,14 @@ export default function useProducts() {
         if (!type && productTypeUpper) {
           // Map từ enum BE sang route FE
           // VEHICLE => electric-scooter (hiển thị chung cho phương tiện)
-          // BATTERY => battery-charger
-          if (productTypeUpper === "VEHICLE") type = "electric-scooter";
-          if (productTypeUpper === "BATTERY") type = "battery-charger";
+          // BATTERY => battery
+          if (productTypeUpper === 'VEHICLE') type = 'electric-scooter';
+          if (productTypeUpper === 'BATTERY') type = 'battery';
         }
-
-        // Nếu Backend trả về VEHICLE, cần xác định là ELECTRIC_SCOOTER hay ELECTRIC_BIKE
-        // Dựa vào vehicle.brand hoặc logic khác
+        
+        // Sử dụng productType từ backend trực tiếp
         let finalProductType = productTypeUpper;
-        if (productTypeUpper === "VEHICLE") {
-          // Tạm thời map VEHICLE thành ELECTRIC_SCOOTER
-          // Có thể cần logic phức tạp hơn để phân biệt xe máy và xe đạp
-          finalProductType = "ELECTRIC_SCOOTER";
-        }
-        const mileage = String(p.mileage || p.kilometers || "");
+        const mileage = String(p.mileage || p.kilometers || '');
         const priceNumber = p.price || p.listPrice || p.amount || 0;
         // Format giá tiền theo định dạng Việt Nam
         const price =
@@ -118,6 +112,15 @@ export default function useProducts() {
         const description =
           p.description || p.vehicleInfo?.description || title;
 
+        // Lưu sellerId và approvedLabel để sắp xếp
+        const sellerId = p.sellerId || p.seller?.id || null;
+        const approvedLabel = p.approvedLabel || "";
+        
+        // Kiểm tra nếu có approvedLabel thì đây là sản phẩm từ gói requireApproval
+        const hasApprovalLabel = approvedLabel && approvedLabel.trim().length > 0;
+        // Có thể parse tên gói từ label hoặc dựa vào pattern khác
+        // Tạm thời dùng hasApprovalLabel để xác định
+
         return {
           id,
           title,
@@ -125,14 +128,34 @@ export default function useProducts() {
           brand,
           year,
           price,
+          priceNumber, // Lưu số để so sánh
           image,
-          productType: finalProductType, // Sử dụng finalProductType đã map
+          productType: finalProductType, // Sử dụng productType từ backend
           SellerInfo: { sellerAddress },
           isActive,
+          approvedLabel: p.approvedLabel || "", // Thêm approvedLabel để sắp xếp
+          createdAt: p.createdAt || "", // Thêm createdAt để sắp xếp
         };
       })
       .filter((item) => item.isActive); // Lọc chỉ hiển thị sản phẩm active
-  }, [rawProducts]);
+    
+    // Sắp xếp: ưu tiên sản phẩm có approvedLabel (đã mua gói nâng cao và được duyệt), sau đó theo thời gian đăng
+    return mapped.sort((a, b) => {
+      // Sản phẩm có approvedLabel (đã mua gói nâng cao/premium và được duyệt) được ưu tiên
+      const aHasLabel = !!a.approvedLabel && a.approvedLabel.trim() !== "";
+      const bHasLabel = !!b.approvedLabel && b.approvedLabel.trim() !== "";
+      
+      // Ưu tiên sản phẩm có label
+      if (aHasLabel && !bHasLabel) return -1;
+      if (!aHasLabel && bHasLabel) return 1;
+      
+      // Nếu cả hai đều có hoặc không có label, sắp xếp theo thời gian đăng (mới nhất trước)
+      if (a.createdAt && b.createdAt) {
+        return new Date(b.createdAt) - new Date(a.createdAt);
+      }
+      return 0;
+    });
+  }, [rawProducts, isAdmin]);
 
   return { products, loading, error };
 }

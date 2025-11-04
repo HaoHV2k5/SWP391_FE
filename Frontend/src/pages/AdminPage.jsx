@@ -7,7 +7,14 @@ import AdminSidebar from "../components/admin/AdminSidebar";
 import DashboardTab from "../components/admin/DashboardTab";
 import UsersTab from "../components/admin/UsersTab";
 import ProductsTab from "../components/admin/ProductsTab";
+import RevenueTab from "../components/admin/RevenueTab";
+import PackagesManagementTab from "../components/admin/PackagesManagementTab";
 import KYCTab from "../components/admin/KYCTab";
+import AdminComplaintTab from "../components/admin/AdminComplaintTab";
+import RolesManagementTab from "../components/admin/RolesManagementTab";
+import EscrowTab from "../components/admin/EscrowTab";
+import WithdrawalTab from "../components/admin/WithdrawalTab";
+import TagsTab from "../components/admin/TagsTab";
 
 const AdminPage = ({ user }) => {
   const navigate = useNavigate();
@@ -18,7 +25,14 @@ const AdminPage = ({ user }) => {
     const path = location.pathname;
     if (path === "/admin/users") return "users";
     if (path === "/admin/products") return "products";
+    if (path === "/admin/revenue") return "revenue";
+    if (path === "/admin/packages") return "packages";
     if (path === "/admin/kyc") return "kyc";
+    if (path === "/admin/complaints") return "complaints";
+    if (path === "/admin/escrow") return "escrow";
+    if (path === "/admin/roles") return "roles";
+    if (path === "/admin/withdrawals") return "withdrawals";
+    if (path === "/admin/tags") return "tags";
     if (path === "/admin") return "dashboard";
     return "dashboard";
   }, [location.pathname]);
@@ -91,7 +105,7 @@ const AdminPage = ({ user }) => {
     setActiveTab(newActiveTab);
   }, [location.pathname, getActiveTabFromPath]);
 
-  // Authentication check - tách biệt khỏi tab logic
+  // Authentication check - simplified vì đã có ProtectedAdminRoute ở App.jsx
   useEffect(() => {
     console.log("=== AdminPage useEffect ===");
     console.log("AdminPage - User object:", user);
@@ -110,33 +124,10 @@ const AdminPage = ({ user }) => {
       return () => clearTimeout(timer);
     }
 
-    // User đã có, kiểm tra auth
+    // User đã có, set checking auth = false
     setIsCheckingAuth(false);
-
-    // Kiểm tra role trong các cấu trúc khác nhau
-    let userRole = null;
-    if (user.user && user.user.role) {
-      userRole = user.user.role;
-      console.log("✅ Found role in user.user.role:", userRole);
-    } else if (user.role) {
-      userRole = user.role;
-      console.log("✅ Found role in user.role:", userRole);
-    } else if (user.roles && user.roles.length > 0) {
-      userRole = user.roles[0].name || user.roles[0];
-      console.log("✅ Found role in user.roles:", userRole);
-    }
-
-    console.log("🔍 Detected user role:", userRole);
-
-    if (userRole !== "ROLE_ADMIN") {
-      console.log("❌ User role is not admin:", userRole);
-      navigate("/");
-      toast.error("Bạn không có quyền truy cập trang admin!");
-      return;
-    }
-
     console.log("✅ Admin access granted");
-  }, [user, navigate]); // Loại bỏ activeTab và loadUsers khỏi dependencies
+  }, [user, navigate]);
 
   // Load users when tab changes to users - chỉ chạy khi cần thiết
   useEffect(() => {
@@ -196,8 +187,8 @@ const AdminPage = ({ user }) => {
     localStorage.removeItem("userData");
     toast.success("Đăng xuất thành công!");
     setTimeout(() => {
-      navigate("/login");
-    }, 1000);
+      navigate("/"); // Redirect về homepage thay vì login
+    }, 500);
   };
 
   if (isCheckingAuth) {
@@ -337,7 +328,14 @@ const AdminPage = ({ user }) => {
                   {activeTab === "dashboard" && "Tổng quan"}
                   {activeTab === "users" && "Người dùng"}
                   {activeTab === "products" && "Sản phẩm"}
+                  {activeTab === "revenue" && "Doanh thu"}
+                  {activeTab === "packages" && "Gói dịch vụ"}
                   {activeTab === "kyc" && "KYC Approval"}
+                  {activeTab === "complaints" && "Khiếu nại"}
+                  {activeTab === "escrow" && "Escrow"}
+                  {activeTab === "roles" && "Phân quyền"}
+                  {activeTab === "withdrawals" && "Rút tiền"}
+                  {activeTab === "tags" && "Tags"}
                 </span>
               </div>
             </div>
@@ -450,7 +448,11 @@ const AdminPage = ({ user }) => {
               {activeTab === "dashboard" && "📊 Tổng quan"}
               {activeTab === "users" && "👥 Quản lý người dùng"}
               {activeTab === "products" && "📦 Quản lý sản phẩm"}
+              {activeTab === "revenue" && "💰 Quản lý doanh thu"}
               {activeTab === "kyc" && "🛡️ Duyệt KYC"}
+              {activeTab === "complaints" && "⚠️ Quản lý khiếu nại"}
+              {activeTab === "escrow" && "📄 Quản lý Escrow"}
+              {activeTab === "roles" && "🔐 Quản lý phân quyền"}
             </h1>
 
             <div style={{ display: "flex", gap: "1rem", alignItems: "center" }}>
@@ -514,6 +516,20 @@ const AdminPage = ({ user }) => {
               </div>
             )}
 
+            {/* Revenue Tab */}
+            {activeTab === "revenue" && (
+              <div key="revenue-content">
+                <RevenueTab />
+              </div>
+            )}
+
+            {/* Packages Tab */}
+            {activeTab === "packages" && (
+              <div key="packages-content">
+                <PackagesManagementTab />
+              </div>
+            )}
+
             {/* KYC Tab */}
             {activeTab === "kyc" && (
               <div key="kyc-content">
@@ -521,8 +537,43 @@ const AdminPage = ({ user }) => {
               </div>
             )}
 
+            {/* Complaints Tab */}
+            {activeTab === "complaints" && (
+              <div key="complaints-content">
+                <AdminComplaintTab />
+              </div>
+            )}
+
+            {/* Escrow Tab */}
+            {activeTab === "escrow" && (
+              <div key="escrow-content">
+                <EscrowTab />
+              </div>
+            )}
+
+            {/* Roles Tab */}
+            {activeTab === "roles" && (
+              <div key="roles-content">
+                <RolesManagementTab />
+              </div>
+            )}
+
+            {/* Withdrawals Tab */}
+            {activeTab === "withdrawals" && (
+              <div key="withdrawals-content">
+                <WithdrawalTab user={user} />
+              </div>
+            )}
+
+            {/* Tags Tab */}
+            {activeTab === "tags" && (
+              <div key="tags-content">
+                <TagsTab />
+              </div>
+            )}
+
             {/* Fallback - nếu không có tab nào match */}
-            {!["dashboard", "users", "products", "kyc"].includes(activeTab) && (
+            {!["dashboard", "users", "products", "revenue", "kyc", "complaints", "escrow", "roles", "withdrawals", "tags"].includes(activeTab) && (
               <div style={{ textAlign: "center", padding: "2rem" }}>
                 <p style={{ color: "rgba(255, 255, 255, 0.7)" }}>
                   Tab không xác định: {activeTab}

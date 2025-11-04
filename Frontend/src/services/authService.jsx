@@ -72,6 +72,38 @@ export const authService = {
     }
   },
 
+  // Gửi lại mã OTP
+  async resendOtp(email) {
+    try {
+      const response = await apiClient.post("/users/resend-otp", { email });
+      return {
+        success: true,
+        message: response?.data?.message || "Đã gửi lại mã OTP mới",
+        data: response.data,
+      };
+    } catch (error) {
+      const status = error?.response?.status;
+      const backendMessage = error?.response?.data?.message || error?.message;
+      
+      let errorMessage = "Không thể gửi lại mã OTP";
+      if (status === 400) {
+        errorMessage = backendMessage || "Email không hợp lệ";
+      } else if (status === 404) {
+        errorMessage = "Không tìm thấy user với email này";
+      } else if (status >= 500) {
+        errorMessage = "Lỗi hệ thống. Vui lòng thử lại sau";
+      } else if (!status) {
+        errorMessage = "Không thể kết nối đến máy chủ";
+      }
+      
+      return {
+        success: false,
+        message: errorMessage,
+        status: status,
+      };
+    }
+  },
+
   // Lấy thông tin user hiện tại
   async getCurrentUser() {
     try {
@@ -116,6 +148,63 @@ export const authService = {
         message: error.response?.data?.message || "Không thể refresh token",
       };
     }
+  },
+
+  /**
+   * CHỨC NĂNG: Kiểm tra JWT token có còn hợp lệ không bằng cách gửi lên server verify
+   * 
+   * Khác với việc check expiry ở client (decode JWT), API này:
+   * - Server verify chữ ký và tính hợp lệ của token
+   * - Có thể phát hiện token đã bị revoke ở server
+   * - Đảm bảo token thực sự còn valid trước khi thực hiện hành động quan trọng
+   * 
+   * @param {string} token - JWT token cần verify
+   * @returns {Promise<{success: boolean, authenticated: boolean, data?: any, message?: string}>}
+   */
+  async introspectToken(token) {
+    try {
+      const response = await apiClient.post("/auth/introspect", { token });
+      return {
+        success: true,
+        authenticated: response?.data?.data?.authenticated ?? false,
+        data: response.data,
+      };
+    } catch (error) {
+      return {
+        success: false,
+        authenticated: false,
+        message: error.response?.data?.message || "Không thể verify token",
+      };
+    }
+  },
+
+  /**
+   * CHỨC NĂNG: Tự động lấy token từ localStorage và verify với server
+   * 
+   * Tiện lợi hơn introspectToken vì tự động tìm token từ:
+   * 1. localStorage.getItem("token")
+   * 2. localStorage.getItem("userData") -> parse JSON -> lấy token
+   * 
+   * @returns {Promise<{success: boolean, authenticated: boolean, message?: string}>}
+   */
+  async verifyCurrentToken() {
+    // Lấy token từ localStorage hoặc userData
+    let token = localStorage.getItem("token");
+    
+    if (!token) {
+      try {
+        const userData = JSON.parse(localStorage.getItem("userData") || "{}");
+        token = userData?.token || userData?.data?.token || userData?.user?.token;
+      } catch (e) {
+        // Parse error
+      }
+    }
+
+    if (!token) {
+      return { success: false, authenticated: false, message: "Không tìm thấy token" };
+    }
+
+    return await this.introspectToken(token);
   },
 };
 export const googleAuthService = {

@@ -1,8 +1,13 @@
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Edit3 } from 'lucide-react';
 import { CameraOutlined } from '@ant-design/icons';
+import { message } from 'antd';
+import { memberService } from '../../services/memberService';
 
-const UserProfileCard = ({ user, onEdit }) => {
+const UserProfileCard = ({ user, onEdit, onAvatarChange }) => {
+  const [avatar, setAvatar] = useState(null);
+  const fileInputRef = useRef(null);
+
   const getInitial = () => {
     return (user?.fullName || user?.fullname || user?.user?.fullname || user?.email || "U")
       .charAt(0).toUpperCase();
@@ -20,9 +25,108 @@ const UserProfileCard = ({ user, onEdit }) => {
     return user?.role === 'admin' ? '#dc3545' : '#00A86B';
   };
 
-  const handleChangeAvatar = () => {
-    alert('Chức năng đổi avatar sẽ được phát triển sau');
+  const getCurrentAvatar = () => {
+    // Ưu tiên avatar từ server (theo Backend)
+    const serverAvatar = user?.avatar || user?.avatarUrl || user?.profilePicture;
+    if (serverAvatar) return serverAvatar;
+    
+    // Không dùng localStorage nữa vì avatar đã được lưu trên server
+    return null;
   };
+
+  const handleChangeAvatar = () => {
+    fileInputRef.current?.click();
+  };
+
+
+  const handleFileChange = async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const hideLoading = message.loading('Đang upload avatar lên server...', 0);
+
+    try {
+      // Upload avatar lên BE, BE sẽ tự upload lên Cloudinary
+      const result = await memberService.updateAvatar(file);
+      
+      hideLoading();
+
+      if (result.success) {
+        message.success(result.message || 'Avatar đã được cập nhật thành công!');
+        
+        // Reload profile data từ server để lấy avatar URL mới từ BE
+        let newAvatarUrl = null;
+        if (onAvatarChange) {
+          await onAvatarChange(); // AccountPage sẽ gọi loadProfile() để refresh user data
+        }
+        
+        // Reload lại profile để lấy avatar URL mới từ server
+        const profileResult = await memberService.getMemberProfile();
+        if (profileResult.success && profileResult.data?.data?.avatar) {
+          newAvatarUrl = profileResult.data.data.avatar;
+          setAvatar(newAvatarUrl);
+        }
+        
+        // Dispatch event để các component khác (UserAvatar trong navbar) cũng cập nhật
+        if (newAvatarUrl) {
+          // Lấy userId từ nhiều nguồn để đảm bảo match
+          const userId = localStorage.getItem('userId') || user?.id || user?.username || user?.email || 'default';
+          window.dispatchEvent(new CustomEvent('avatarChanged', { 
+            detail: { userId, avatar: newAvatarUrl } 
+          }));
+          
+          // Cập nhật user prop nếu có (để sync với parent component)
+          if (user) {
+            user.avatar = newAvatarUrl;
+          }
+        }
+      } else {
+        message.error(result.message || 'Có lỗi xảy ra khi cập nhật avatar');
+      }
+      
+    } catch (error) {
+      hideLoading();
+      console.error('Upload avatar error:', error);
+      message.error(error.message || 'Có lỗi xảy ra khi upload avatar');
+    }
+    
+    // Reset input
+    event.target.value = '';
+  };
+
+  // Listen for avatar changes từ server
+  useEffect(() => {
+    const handleAvatarChange = (event) => {
+      const { userId, avatar } = event.detail;
+      const currentUserId = localStorage.getItem('userId') || user?.id || 'default';
+      
+      if (userId === currentUserId && avatar) {
+        setAvatar(avatar);
+      }
+    };
+
+    window.addEventListener('avatarChanged', handleAvatarChange);
+    
+    // Set initial avatar từ server
+    const serverAvatar = getCurrentAvatar();
+    if (serverAvatar) {
+      setAvatar(serverAvatar);
+    }
+
+    return () => {
+      window.removeEventListener('avatarChanged', handleAvatarChange);
+    };
+  }, [user]);
+
+  // Force re-render khi user thay đổi (bao gồm avatar)
+  useEffect(() => {
+    const currentAvatar = getCurrentAvatar();
+    if (currentAvatar !== avatar) {
+      setAvatar(currentAvatar);
+    }
+  }, [user?.id, user?.email, user?.avatar]);
+
+  const currentAvatar = avatar || getCurrentAvatar();
 
   return (
     <div style={{
@@ -35,20 +139,34 @@ const UserProfileCard = ({ user, onEdit }) => {
       <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
         {/* Avatar */}
         <div style={{ position: 'relative' }}>
-          <div style={{
-            width: '80px',
-            height: '80px',
-            borderRadius: '50%',
-            background: 'linear-gradient(135deg, #00A86B 0%, #2BB673 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'white',
-            fontSize: '32px',
-            fontWeight: 'bold'
-          }}>
-            {getInitial()}
-          </div>
+          {currentAvatar ? (
+            <img
+              src={currentAvatar}
+              alt="Avatar"
+              style={{
+                width: '80px',
+                height: '80px',
+                borderRadius: '50%',
+                objectFit: 'cover',
+                border: '3px solid #00A86B'
+              }}
+            />
+          ) : (
+            <div style={{
+              width: '80px',
+              height: '80px',
+              borderRadius: '50%',
+              background: 'linear-gradient(135deg, #00A86B 0%, #2BB673 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'white',
+              fontSize: '32px',
+              fontWeight: 'bold'
+            }}>
+              {getInitial()}
+            </div>
+          )}
           
           {/* Camera Icon */}
           <button
@@ -121,7 +239,17 @@ const UserProfileCard = ({ user, onEdit }) => {
           <Edit3 size={16} />
           Chỉnh sửa
         </button>
+
       </div>
+
+      {/* Hidden file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        style={{ display: 'none' }}
+      />
     </div>
   );
 };

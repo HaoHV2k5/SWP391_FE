@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import UserProfileCard from '../components/account/UserProfileCard';
 import EditProfileModal from '../components/account/EditProfileModal';
 import PersonalInfo from '../components/account/PersonalInfo';
-import AccountStats from '../components/account/AccountStats';
+import ReviewsAboutMe from '../components/account/ReviewsAboutMe';
+import ComplaintsAboutMe from '../components/account/ComplaintsAboutMe';
+import AccountOverview from '../components/account/AccountOverview';
 import { memberService } from '../services/memberService';
 
 const AccountPage = ({ user }) => {
@@ -10,6 +12,7 @@ const AccountPage = ({ user }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [showEdit, setShowEdit] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   const loadProfile = async () => {
     try {
@@ -107,6 +110,16 @@ const AccountPage = ({ user }) => {
     address: profileData?.address || user?.address,
   };
 
+  // Check if user is seller
+  const isSeller = () => {
+    const role = mergedUser?.role || mergedUser?.user?.role || user?.role || user?.user?.role;
+    const roles = mergedUser?.roles || user?.roles || [];
+    return role === 'ROLE_SELLER' || 
+           role === 'SELLER' || 
+           roles.some(r => (typeof r === 'string' ? r : r?.name) === 'ROLE_SELLER') ||
+           roles.includes('ROLE_SELLER');
+  };
+
   return (
     <div style={{ 
       minHeight: '100vh', 
@@ -121,9 +134,20 @@ const AccountPage = ({ user }) => {
         <UserProfileCard 
           user={mergedUser} 
           onEdit={() => setShowEdit(true)}
+          onAvatarChange={loadProfile}
         />
+        <AccountOverview user={mergedUser} />
         <PersonalInfo user={mergedUser} />
-        <AccountStats />
+        
+        {/* Reviews About Me - Chỉ hiển thị cho Seller */}
+        {isSeller() && (
+          <ReviewsAboutMe user={mergedUser} />
+        )}
+        
+        {/* Complaints About Me - Chỉ hiển thị cho Seller */}
+        {isSeller() && (
+          <ComplaintsAboutMe user={mergedUser} />
+        )}
       </div>
       {showEdit && (
         <EditProfileModal
@@ -131,6 +155,15 @@ const AccountPage = ({ user }) => {
           onClose={() => setShowEdit(false)}
           onSuccess={() => {
             setShowEdit(false);
+            loadProfile();
+          }}
+        />
+      )}
+      {showChangePassword && (
+        <ChangePasswordModal
+          show={showChangePassword}
+          onClose={() => setShowChangePassword(false)}
+          onSuccess={() => {
             loadProfile();
           }}
         />

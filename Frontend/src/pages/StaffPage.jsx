@@ -1,7 +1,16 @@
 // src/pages/StaffPage.jsx
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Layout, Menu, Breadcrumb, Avatar, Dropdown, Space, theme } from "antd";
+import {
+  Layout,
+  Menu,
+  Breadcrumb,
+  Avatar,
+  Dropdown,
+  Space,
+  theme,
+  Button,
+} from "antd";
 import {
   PieChartOutlined,
   AppstoreOutlined,
@@ -16,6 +25,7 @@ import ProductsTab from "../components/staff/ProductsTab";
 import KYCTab from "../components/staff/KYCTab";
 import ComplaintTab from "../components/staff/ComplaintTab";
 import DashboardTab from "../components/staff/DashboardTab";
+import UserProfileButton from "../components/staff/common/UserProfileButton";
 import "../styles/staff/index.css";
 
 const { Header, Content, Footer, Sider } = Layout;
@@ -24,7 +34,7 @@ const getItem = (label, key, icon) => ({ key, icon, label });
 const StaffPage = ({ user, onLogout }) => {
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
-  const [activeTab, setActiveTab] = useState(TAB_KEYS.PRODUCTS);
+  const [activeTab, setActiveTab] = useState(TAB_KEYS.DASHBOARD);
   const {
     token: { colorBgContainer, borderRadiusLG },
   } = theme.useToken();
@@ -32,43 +42,23 @@ const StaffPage = ({ user, onLogout }) => {
   const productsHook = useProducts();
   const kycHook = useKyc();
   const statsHook = useStats();
-  const { isCheckingAuth } = useStaffAuth(user); // ❗ KHÔNG truyền navigate ở đây
+  const { isCheckingAuth } = useStaffAuth(user); //KHÔNG truyền navigate ở đây
 
   useEffect(() => {
-    // ❗ dùng reload(), không phải loadStats()
+    //dùng reload(), không phải loadStats()
     statsHook.reload?.();
   }, [statsHook]);
 
   const menuItems = [
-    getItem("Tin đăng", TAB_KEYS.PRODUCTS, <AppstoreOutlined />),
-    getItem("KYC", TAB_KEYS.KYC, <TeamOutlined />),
-    getItem("Khiếu nại", TAB_KEYS.COMPLAINTS, <ExclamationCircleOutlined />),
     getItem("Tổng quan", TAB_KEYS.DASHBOARD, <PieChartOutlined />),
+    getItem("Quản Lý Tin đăng", TAB_KEYS.PRODUCTS, <AppstoreOutlined />),
+    getItem("Quản Lý KYC", TAB_KEYS.KYC, <TeamOutlined />),
+    getItem(
+      "Quản Lý Khiếu nại",
+      TAB_KEYS.COMPLAINTS,
+      <ExclamationCircleOutlined />
+    ),
   ];
-
-  const dropdownItems = {
-    items: [
-      { key: "profile", label: "Hồ sơ", icon: <UserOutlined /> },
-      {
-        key: "logout",
-        label: (
-          <button
-            onClick={onLogout}
-            style={{
-              background: "transparent",
-              border: 0,
-              color: "#044107ff",
-              cursor: "pointer",
-            }}
-          >
-            Đăng xuất
-          </button>
-        ),
-        icon: <LogoutOutlined />,
-        danger: true,
-      },
-    ],
-  };
 
   if (isCheckingAuth) {
     return (
@@ -83,10 +73,10 @@ const StaffPage = ({ user, onLogout }) => {
   if (!user) return null;
 
   const titles = {
+    [TAB_KEYS.DASHBOARD]: "Tổng Quan",
     [TAB_KEYS.PRODUCTS]: "Duyệt Tin Đăng",
     [TAB_KEYS.KYC]: "Duyệt Hồ Sơ KYC",
     [TAB_KEYS.COMPLAINTS]: "Quản lý Khiếu Nại",
-    [TAB_KEYS.DASHBOARD]: "Tổng Quan",
   };
 
   return (
@@ -115,16 +105,14 @@ const StaffPage = ({ user, onLogout }) => {
             <div style={{ fontWeight: 800 }}>
               {titles[activeTab] || "Staff Console"}
             </div>
-            <Dropdown menu={dropdownItems} trigger={["click"]}>
-              <a onClick={(e) => e.preventDefault()}>
-                <Space>
-                  <Avatar icon={<UserOutlined />} />
-                  <span>
-                    {user?.user?.fullName || user?.fullname || "Staff"}
-                  </span>
-                </Space>
-              </a>
-            </Dropdown>
+            <Space>
+              {/* Nút mở Drawer cập nhật tài khoản */}
+              <UserProfileButton
+                displayName={user?.user?.fullName || user?.fullname || "Staff"}
+              />{" "}
+              {/* Nút đăng xuất giữ nguyên logic onLogout đã có */}{" "}
+              <Button onClick={onLogout}>Đăng xuất</Button>{" "}
+            </Space>
           </div>
         </Header>
 

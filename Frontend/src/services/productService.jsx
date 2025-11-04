@@ -1,92 +1,55 @@
 import { apiClient, authService } from "./authService";
+import searchService from "./home/searchService";
+import displayService from "./home/displayService";
+import filterService from "./home/filterService";
+import productDetailService from "./home/productDetailService";
 
+// ==================== PRODUCT SERVICE ====================
 // Dịch vụ sản phẩm: gom tất cả các lời gọi API liên quan đến sản phẩm
 const productService = {
-  // Lấy danh sách sản phẩm hiển thị trên trang chủ
-  // Lưu ý: Hiện tại BE chưa có endpoint công khai cho khách (guest).
-  // Logic dưới đây tự xác định endpoint theo quyền người dùng:
-  // - ADMIN: gọi /products/seller/staff_approved/admin
-  // - SELLER/MEMBER: gọi /products/seller?username=<username>
-  // - GUEST: gọi /products (BE hiện có @GetMapping ở root "/products")
+  // ==================== HOMEPAGE RELATED API ====================
+  // 🏠 CHÍNH: Lấy danh sách sản phẩm hiển thị trên trang chủ/HomePage
+  // 📍 Endpoints: /products, /products/seller?username=xxx, /products/seller/staff_approved/admin
+  // 👥 Users: Guest, Member, Admin (tự động detect quyền)
   async getPublicList() {
-    let endpoint = "";
-    try {
-      // Không gọi /auth/me (BE không có). Đọc từ localStorage để xác định quyền/username
-      // const userDataRaw = localStorage.getItem("userData");
-      // console.log("🔍 getPublicList: userDataRaw:", userDataRaw);
-
-      // if (userDataRaw) {
-      //   try {
-      //     const userData = JSON.parse(userDataRaw);
-      //     const rolesRaw = userData?.roles || userData?.user?.roles || [];
-      //     const roles = Array.isArray(rolesRaw)
-      //       ? rolesRaw
-      //           .map((r) => (typeof r === "string" ? r : r?.name))
-      //           .filter(Boolean)
-      //       : [];
-      //     const isAdmin =
-      //       roles.includes("ROLE_ADMIN") ||
-      //       userData?.user?.role === "ROLE_ADMIN";
-      //     const username =
-      //       userData?.username ||
-      //       userData?.user?.username ||
-      //       userData?.email ||
-      //       userData?.user?.email;
-
-      //     console.log(
-      //       "🔍 getPublicList: isAdmin:",
-      //       isAdmin,
-      //       "username:",
-      //       username
-      //     );
-
-      //     if (isAdmin) {
-      //       endpoint = "/products/seller/staff_approved/admin";
-      //     } else if (username) {
-      //       endpoint = `/products/seller?username=${encodeURIComponent(
-      //         username
-      //       )}`;
-      //     }
-      //   } catch (e) {
-      //     console.error("❌ getPublicList: Error parsing userData:", e);
-      //   }
-      // }
-
-      // Chưa đăng nhập hoặc không xác định được endpoint phù hợp thì
-      // gọi endpoint công khai đang có trong BE
-      if (!endpoint) {
-        endpoint = "/products"; // BE hiện có GET /products trả danh sách đã post
-      }
-
-      const response = await apiClient.get(endpoint);
-      // BE thường bọc dữ liệu trong ApiResponse { data, message }
-      const data =
-        response?.data?.data ?? response?.data?.content ?? response?.data;
-      return { success: true, data: Array.isArray(data) ? data : [] };
-    } catch (error) {
-      const status = error?.response?.status;
-      const backendMessage = error?.response?.data?.message || error?.message;
-
-      // Nếu không có token và bị chặn/không tìm thấy, trả rỗng để không vỡ UI
-      if (
-        !localStorage.getItem("token") &&
-        (status === 404 || status === 401)
-      ) {
-        return { success: true, data: [] };
-      }
-      return {
-        success: false,
-        message: `Lỗi tải sản phẩm (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
-      };
-    }
+    return displayService.getPublicList();
   },
 
-  // Lấy danh sách tin đăng của chính user (seller/member) - TẤT CẢ trạng thái
-  async getMyPosts(username) {
+  // 🔧 PHỤ: Lấy danh sách filter options từ dữ liệu sản phẩm (brands, years, types)
+  // 📍 Logic: Gọi getPublicList() rồi xử lý dữ liệu
+  // 👥 Users: Guest, Member (không cần auth)
+  async getFilterOptions() {
+    return filterService.getFilterOptions();
+  },
+
+  // 🔍 Delegate search functions to searchService (không gọi API trực tiếp)
+  // 📍 Logic: Frontend search với fallback API
+  // 👥 Users: Guest, Member (không cần auth)
+  async getAutocompleteSuggestions(keyword) {
+    return searchService.getAutocompleteSuggestions(keyword);
+  },
+
+  async searchProducts(keyword) {
+    return searchService.searchProducts(keyword);
+  },
+
+  async getProductsByTag(tagSlug) {
+    return searchService.getProductsByTag(tagSlug);
+  },
+
+  // Delegate to productDetailService
+  async getProductById(id) {
+    return productDetailService.getProductById(id);
+  },
+
+  // ==================== USER MANAGEMENT API ====================
+  // 📋 PHỤ: Lấy danh sách tin đăng của chính user (seller/member) - TẤT CẢ trạng thái
+  // 📍 Endpoints: /products/history/seller/{userId}, /products/seller?username=xxx
+  // 👥 Users: Member, Seller (cần đăng nhập)
+  async getMyPosts(userIdOrUsername) {
     try {
       let userId = null;
+      let username = null;
 
       // Lấy userId từ localStorage
       const raw = localStorage.getItem("userData");
@@ -94,14 +57,18 @@ const productService = {
         try {
           const parsed = JSON.parse(raw);
           userId = parsed?.userId || parsed?.user?.id || parsed?.id || null;
-          username =
-            username ||
-            parsed?.username ||
-            parsed?.user?.username ||
-            parsed?.email ||
-            parsed?.user?.email ||
-            null;
+          username = parsed?.username || parsed?.user?.username || parsed?.email || parsed?.user?.email || null;
         } catch {}
+      }
+
+      // Nếu truyền vào userIdOrUsername, sử dụng nó
+      if (userIdOrUsername) {
+        // Kiểm tra xem có phải là số không (userId)
+        if (typeof userIdOrUsername === 'number' || /^\d+$/.test(userIdOrUsername)) {
+          userId = userIdOrUsername;
+        } else {
+          username = userIdOrUsername;
+        }
       }
 
       // Ưu tiên dùng endpoint lấy TẤT CẢ tin (kể cả PENDING) theo userId
@@ -121,18 +88,101 @@ const productService = {
     } catch (error) {
       const status = error?.response?.status;
       const backendMessage = error?.response?.data?.message || error?.message;
+      console.error("❌ getMyPosts error:", { status, backendMessage });
+      
+      // Nếu lỗi 401 (Unauthorized), thử fallback về endpoint công khai
+      if (status === 401) {
+        try {
+          const fallbackResponse = await apiClient.get("/products");
+          const fallbackData = fallbackResponse?.data?.data ?? fallbackResponse?.data?.content ?? fallbackResponse?.data;
+          return { success: true, data: Array.isArray(fallbackData) ? fallbackData : [] };
+        } catch (fallbackError) {
+          console.error("❌ Fallback also failed:", fallbackError);
+        }
+      }
+      
       return {
         success: false,
-        message: `Lỗi tải tin của tôi (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
+        message: backendMessage || "Không thể tải danh sách tin đăng của bạn. Vui lòng thử lại sau.",
       };
     }
   },
 
-  // Tạo tin đăng mới (yêu cầu ROLE_SELLER trên BE)
+  // 📋 PHỤ: Lấy danh sách sản phẩm của user (alias cho getMyPosts)
+  // 📍 Endpoints: /products/history/seller/{userId}, /products/seller?username=xxx
+  // 👥 Users: Member, Seller (cần đăng nhập)
+  async getMyProducts(userId) {
+    try {
+      let username = null;
+
+      // Lấy username từ localStorage nếu không có userId
+      if (!userId) {
+        const raw = localStorage.getItem("userData");
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw);
+            userId = parsed?.userId || parsed?.user?.id || parsed?.id || null;
+            username = parsed?.username || parsed?.user?.username || parsed?.email || parsed?.user?.email || null;
+          } catch {}
+        }
+      }
+
+      // Sử dụng getMyPosts với userId thay vì username
+      return await this.getMyPosts(userId);
+    } catch (error) {
+      console.error("❌ getMyProducts error:", error);
+      return {
+        success: false,
+        message: "Lỗi khi tải danh sách sản phẩm của tôi"
+      };
+    }
+  },
+
+  // 📋 Lấy danh sách tin đăng chờ duyệt của seller
+  // 📍 Endpoint: /products/pending/seller/{userId}
+  // 👥 Users: Member, Seller (cần đăng nhập)
+  async getMyPendingPosts(userId) {
+    try {
+      const response = await apiClient.get(`/products/pending/seller/${userId}`);
+      const data = response?.data?.data ?? response?.data?.content ?? response?.data;
+      return { success: true, data: Array.isArray(data) ? data : [] };
+    } catch (error) {
+      const status = error?.response?.status;
+      const backendMessage = error?.response?.data?.message || error?.message;
+      console.error("❌ getMyPendingPosts error:", { status, backendMessage });
+      return {
+        success: false,
+        message: backendMessage || "Không thể tải danh sách tin chờ duyệt. Vui lòng thử lại sau.",
+      };
+    }
+  },
+
+  // 📋 Lấy danh sách tin đăng bị từ chối của seller
+  // 📍 Endpoint: /products/reject/seller/{userId}
+  // 👥 Users: Member, Seller (cần đăng nhập)
+  async getMyRejectedPosts(userId) {
+    try {
+      const response = await apiClient.get(`/products/reject/seller/${userId}`);
+      const data = response?.data?.data ?? response?.data?.content ?? response?.data;
+      return { success: true, data: Array.isArray(data) ? data : [] };
+    } catch (error) {
+      const status = error?.response?.status;
+      const backendMessage = error?.response?.data?.message || error?.message;
+      console.error("❌ getMyRejectedPosts error:", { status, backendMessage });
+      return {
+        success: false,
+        message: backendMessage || "Không thể tải danh sách tin bị từ chối. Vui lòng thử lại sau.",
+      };
+    }
+  },
+
+  // ==================== PRODUCT MANAGEMENT API ====================
+  // ➕ Tạo tin đăng mới (yêu cầu ROLE_SELLER trên BE)
+  // 📍 Endpoint: /products/create?username=xxx
+  // 👥 Users: Seller (cần đăng nhập + quyền SELLER)
   async createProduct(form, username) {
     try {
+      // Enhanced username extraction
       if (!username) {
         const raw = localStorage.getItem("userData");
         if (raw) {
@@ -144,19 +194,42 @@ const productService = {
               parsed?.email ||
               parsed?.user?.email ||
               null;
-          } catch {}
+          } catch (e) {
+            return { success: false, message: "Không thể lấy thông tin người dùng từ localStorage" };
+          }
         }
+      }
+      
+      if (!username) {
+        return { success: false, message: "Vui lòng đăng nhập trước khi đăng tin" };
       }
 
       const formData = new FormData();
       const productType = form.category || "VEHICLE";
 
+      // Enhanced validation before sending
+      if (!form.brand || form.brand === "") {
+        return { success: false, message: "Vui lòng chọn thương hiệu" };
+      }
+      
+      if (!form.model || form.model.trim().length < 2) {
+        return { success: false, message: "Model phải ít nhất 2 ký tự" };
+      }
+      
+      if (!form.yearManufactured || form.yearManufactured < 1900 || form.yearManufactured > new Date().getFullYear() + 1) {
+        return { success: false, message: "Năm sản xuất không hợp lệ" };
+      }
+
       // Các field bắt buộc theo CreateProductRequest
       formData.append("title", form.title || "");
+      
       // Đảm bảo price là số hợp lệ
       const price = parseFloat(form.price);
       if (!price || price <= 0) {
         return { success: false, message: "Giá sản phẩm phải lớn hơn 0" };
+      }
+      if (price < 1000) {
+        return { success: false, message: "Giá sản phẩm phải tối thiểu 1,000 VNĐ" };
       }
       formData.append("price", price);
       formData.append("productType", productType);
@@ -168,218 +241,164 @@ const productService = {
 
       // Gửi vehicle/battery object theo yêu cầu của backend
       if (productType === "VEHICLE") {
-        formData.append("vehicle.brand", form.brand || "Unknown");
-        formData.append("vehicle.model", form.model || "Unknown");
-        formData.append("vehicle.yearManufactured", form.yearManufactured || new Date().getFullYear());
-        // Gửi battery object rỗng để tránh lỗi backend
-        formData.append("battery.brand", "");
-        formData.append("battery.model", "");
-        formData.append("battery.yearManufactured", "");
-        formData.append("battery.batteryLevel", "");
+        // Bắt buộc fields - LUÔN gửi
+        formData.append("vehicle.brand", form.brand || "");
+        formData.append("vehicle.model", (form.model || "").trim());
+        formData.append("vehicle.yearManufactured", String(form.yearManufactured || ""));
+        
+        // Vehicle additional fields
+        if (form.hasOwnProperty("odometer") && form.odometer !== undefined && form.odometer !== null && form.odometer !== "") {
+          const odometerNum = parseInt(form.odometer);
+          if (!isNaN(odometerNum) && odometerNum >= 0) {
+            formData.append("vehicle.odometer", odometerNum.toString());
+          }
+        }
+        
+        if (form.hasOwnProperty("vehicleBatteryType") && form.vehicleBatteryType !== undefined && form.vehicleBatteryType !== null && form.vehicleBatteryType !== "") {
+          formData.append("vehicle.batteryType", String(form.vehicleBatteryType).trim());
+        }
+        
+        if (form.hasOwnProperty("batteryCapacityKWh") && form.batteryCapacityKWh !== undefined && form.batteryCapacityKWh !== null && form.batteryCapacityKWh !== "") {
+          const capacityNum = parseFloat(form.batteryCapacityKWh);
+          if (!isNaN(capacityNum)) {
+            formData.append("vehicle.batteryCapacityKWh", capacityNum.toString());
+          }
+        }
+        
+        if (form.hasOwnProperty("rangePerChargeKm") && form.rangePerChargeKm !== undefined && form.rangePerChargeKm !== null && form.rangePerChargeKm !== "") {
+          const rangeNum = parseInt(form.rangePerChargeKm);
+          if (!isNaN(rangeNum)) {
+            formData.append("vehicle.rangePerChargeKm", rangeNum.toString());
+          }
+        }
       } else if (productType === "BATTERY") {
-        formData.append("battery.brand", form.brand || "Unknown");
-        formData.append("battery.model", form.model || "Unknown");
-        formData.append(
-          "battery.yearManufactured",
-          form.yearManufactured || new Date().getFullYear()
-        );
-        formData.append("battery.batteryLevel", form.batteryLevel || 80);
-        // Gửi vehicle object rỗng để tránh lỗi backend
-        formData.append("vehicle.brand", "");
-        formData.append("vehicle.model", "");
-        formData.append("vehicle.yearManufactured", "");
+        // Bắt buộc fields - LUÔN gửi
+        formData.append("battery.brand", form.brand || "");
+        formData.append("battery.model", (form.model || "").trim());
+        formData.append("battery.yearManufactured", String(form.yearManufactured || ""));
+        
+        // Validate battery level - bắt buộc
+        const batteryLevel = parseInt(form.batteryLevel);
+        if (isNaN(batteryLevel) || batteryLevel < 0 || batteryLevel > 100) {
+          return { success: false, message: "Mức pin phải từ 0-100%" };
+        }
+        formData.append("battery.batteryLevel", String(batteryLevel));
+        
+        // Battery additional fields - GỬI TẤT CẢ
+        // Battery type - string
+        if (form.batteryBatteryType !== undefined && form.batteryBatteryType !== null && form.batteryBatteryType !== "") {
+          formData.append("battery.batteryType", String(form.batteryBatteryType).trim());
+        }
+        
+        // Voltage - convert sang string (Double)
+        if (form.voltage !== undefined && form.voltage !== null && form.voltage !== "") {
+          const voltageValue = String(form.voltage).trim();
+          if (voltageValue !== "") {
+            formData.append("battery.voltage", voltageValue);
+          }
+        }
+        
+        // Capacity Ah - convert sang string (Double)
+        if (form.capacityAh !== undefined && form.capacityAh !== null && form.capacityAh !== "") {
+          const capacityValue = String(form.capacityAh).trim();
+          if (capacityValue !== "") {
+            formData.append("battery.capacityAh", capacityValue);
+          }
+        }
+        
+        // SOH Percent - convert sang string (Integer)
+        if (form.sohPercent !== undefined && form.sohPercent !== null && form.sohPercent !== "") {
+          const sohValue = String(form.sohPercent).trim();
+          if (sohValue !== "") {
+            formData.append("battery.sohPercent", sohValue);
+          }
+        }
       }
 
-      // Images (nếu có)
+      // Enhanced image validation
       if (Array.isArray(form.images) && form.images.length > 0) {
-        form.images.forEach((file) => file && formData.append("images", file));
+        if (form.images.length > 5) {
+          return { success: false, message: "Chỉ được tải lên tối đa 5 ảnh" };
+        }
+        
+        for (let i = 0; i < form.images.length; i++) {
+          const file = form.images[i];
+          if (file && file.size > 5 * 1024 * 1024) { // 5MB
+            return { success: false, message: `Ảnh ${i + 1} quá lớn (tối đa 5MB)` };
+          }
+          if (file) {
+            formData.append("images", file);
+          }
+        }
       }
 
       const url = username
         ? `/products/create?username=${encodeURIComponent(username)}`
         : "/products/create";
+      
       const response = await apiClient.post(url, formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
+      
       const data = response?.data?.data ?? response?.data;
-      return { success: true, data };
-    } catch (error) {
-      const status = error?.response?.status;
-      const backendMessage = error?.response?.data?.message || error?.message;
-      return {
-        success: false,
-        message: `Đăng tin thất bại (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
-      };
-    }
-  },
-
-  // Tìm kiếm sản phẩm theo từ khóa sử dụng search endpoint của BE
-  async searchProducts(keyword) {
-    try {
-      const response = await apiClient.get(
-        `/tag/vehicle/search?request=${encodeURIComponent(keyword)}`
-      );
-      const data =
-        response?.data?.data ?? response?.data?.content ?? response?.data;
-      return { success: true, data: Array.isArray(data) ? data : [] };
-    } catch (error) {
-      const status = error?.response?.status;
-      const backendMessage = error?.response?.data?.message || error?.message;
-      console.error("searchProducts thất bại", {
-        keyword,
+      
+      // Kiểm tra status để xác định tin có cần duyệt hay không
+      const status = data?.status;
+      const needsApproval = status === "PENDING"; // Nếu status = PENDING thì cần duyệt
+      const isActive = status === "ACTIVE"; // Nếu status = ACTIVE thì đã đăng ngay
+      
+      return { 
+        success: true, 
+        data,
         status,
-        backendMessage,
-      });
-      return {
-        success: false,
-        message: `Lỗi tìm kiếm (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
+        needsApproval,
+        isActive
       };
-    }
-  },
-
-  // Lấy sản phẩm theo tag/category
-  async getProductsByTag(tagSlug) {
-    try {
-      const response = await apiClient.get(
-        `/tag/${encodeURIComponent(tagSlug)}`
-      );
-      const data =
-        response?.data?.data ?? response?.data?.content ?? response?.data;
-      return { success: true, data: Array.isArray(data) ? data : [] };
     } catch (error) {
+      console.error("❌ Create product error:", error);
+      
       const status = error?.response?.status;
       const backendMessage = error?.response?.data?.message || error?.message;
-      console.error("getProductsByTag thất bại", {
-        tagSlug,
-        status,
-        backendMessage,
-      });
+      
+      // Enhanced error message handling
+      let errorMessage = "Đăng tin thất bại";
+      
+      if (status === 401) {
+        errorMessage = "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
+      } else if (status === 403) {
+        errorMessage = "Không có quyền đăng bán. Vui lòng liên hệ admin.";
+      } else if (status === 400) {
+        if (backendMessage?.includes('KYC') || backendMessage?.includes('kyc')) {
+          errorMessage = "KYC chưa được duyệt. Vui lòng hoàn thành KYC trước.";
+        } else if (backendMessage?.includes('gói') || backendMessage?.includes('hạn đăng tin') || backendMessage?.includes('quá hạn')) {
+          errorMessage = "Gói đăng tin đã hết hạn hoặc vượt giới hạn.";
+        } else if (backendMessage?.includes('TITLE_REQUIRED') || backendMessage?.includes('PRICE_REQUIRED')) {
+          errorMessage = "Vui lòng điền đầy đủ thông tin bắt buộc.";
+        } else {
+          errorMessage = backendMessage || "Thông tin không hợp lệ.";
+        }
+      } else if (status === 404) {
+        errorMessage = "Không tìm thấy thông tin người dùng.";
+      } else if (status === 500) {
+        errorMessage = "Lỗi hệ thống. Vui lòng thử lại sau.";
+      } else if (!status) {
+        errorMessage = "Lỗi kết nối mạng. Vui lòng kiểm tra internet.";
+      }
+      
       return {
         success: false,
-        message: `Lỗi tải sản phẩm theo tag (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
+        message: errorMessage,
+        status: status,
+        originalMessage: backendMessage
       };
     }
   },
 
-  // Lấy danh sách filter options từ dữ liệu sản phẩm
-  async getFilterOptions() {
-    try {
-      const result = await this.getPublicList();
-      if (!result.success) {
-        return { success: false, message: result.message };
-      }
 
-      const products = result.data;
-
-      // Lấy danh sách brands duy nhất - chuẩn hóa và loại bỏ trùng lặp
-      const brands = [
-        ...new Set(
-          products
-            .map((product) => {
-              const brand = product.vehicle?.brand || product.battery?.brand;
-              return brand ? brand.trim().toLowerCase() : null;
-            })
-            .filter((brand) => brand)
-        ),
-      ].sort();
-
-      // Lấy danh sách years duy nhất
-      const years = [
-        ...new Set(
-          products
-            .map(
-              (product) =>
-                product.vehicle?.yearManufactured ||
-                product.battery?.yearManufactured
-            )
-            .filter((year) => year)
-        ),
-      ].sort((a, b) => b - a); // Sắp xếp giảm dần
-
-      // Lấy product types
-      const productTypes = [
-        ...new Set(products.map((product) => product.productType)),
-      ];
-
-      return {
-        success: true,
-        data: {
-          brands,
-          years,
-          productTypes,
-        },
-      };
-    } catch (error) {
-      console.error("getFilterOptions thất bại", error);
-      return { success: false, message: "Lỗi lấy filter options" };
-    }
-  },
-
-  // Lấy chi tiết sản phẩm theo ID
-  async getProductById(id) {
-    try {
-      // Ưu tiên tìm trong danh sách sản phẩm công khai trước (không cần auth)
-      const allProductsResponse = await this.getPublicList();
-      if (allProductsResponse.success) {
-        const product = allProductsResponse.data.find(
-          (p) => p.id == id || p.productId == id
-        );
-        if (product) {
-          return { success: true, data: product };
-        }
-      }
-
-      // Nếu không tìm thấy trong danh sách công khai, thử endpoint trực tiếp
-      try {
-        const response = await apiClient.get(`/products/${id}`);
-        const data =
-          response?.data?.data ?? response?.data?.content ?? response?.data;
-
-        // Kiểm tra xem data có phải là HTML không (redirect đến login)
-        if (typeof data === "string" && data.includes("<!DOCTYPE html>")) {
-          throw new Error("Authentication required - received HTML login page");
-        }
-
-        // Kiểm tra xem data có phải là object hợp lệ không
-        if (!data || typeof data !== "object") {
-          throw new Error("Invalid data format received");
-        }
-
-        return { success: true, data: data };
-      } catch (error) {
-        // Thử endpoint versioned
-        try {
-          const response2 = await apiClient.get(`/api/v1/products/${id}`);
-          const data2 =
-            response2?.data?.data ??
-            response2?.data?.content ??
-            response2?.data;
-          return { success: true, data: data2 };
-        } catch (error2) {
-          // Ignore versioned endpoint error
-        }
-
-        throw error; // Re-throw original error
-      }
-    } catch (error) {
-      const status = error?.response?.status;
-      const backendMessage = error?.response?.data?.message || error?.message;
-      return {
-        success: false,
-        message: `Lỗi tải chi tiết sản phẩm (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
-      };
-    }
-  },
-
-  // Xóa sản phẩm theo ID (yêu cầu ROLE_SELLER)
+  // ==================== PRODUCT CRUD API ====================
+  // 🗑️ Xóa sản phẩm theo ID (yêu cầu ROLE_SELLER)
+  // 📍 Endpoint: /products/delete/{productId}
+  // 👥 Users: Seller (cần đăng nhập + quyền SELLER)
   async deleteProduct(productId) {
     try {
       const response = await apiClient.delete(`/products/delete/${productId}`);
@@ -392,16 +411,21 @@ const productService = {
     } catch (error) {
       const status = error?.response?.status;
       const backendMessage = error?.response?.data?.message || error?.message;
+      console.error("❌ deleteProduct error:", {
+        productId,
+        status,
+        backendMessage,
+      });
       return {
         success: false,
-        message: `Lỗi xóa sản phẩm (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
+        message: backendMessage || "Không thể xóa sản phẩm. Vui lòng thử lại sau.",
       };
     }
   },
 
-  // Cập nhật sản phẩm (yêu cầu ROLE_SELLER)
+  // ✏️ Cập nhật sản phẩm (yêu cầu ROLE_SELLER)
+  // 📍 Endpoint: /products/update?productId={productId}
+  // 👥 Users: Seller (cần đăng nhập + quyền SELLER)
   async updateProduct(productId, updateData) {
     try {
       // Backend yêu cầu JSON (@RequestBody), không phải FormData
@@ -431,15 +455,22 @@ const productService = {
     } catch (error) {
       const status = error?.response?.status;
       const backendMessage = error?.response?.data?.message || error?.message;
+      console.error("❌ updateProduct error:", {
+        productId,
+        status,
+        backendMessage,
+      });
       return {
         success: false,
-        message: `Lỗi cập nhật sản phẩm (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
+        message: backendMessage || "Không thể cập nhật sản phẩm. Vui lòng thử lại sau.",
       };
     }
   },
-  // Lấy danh sách sản phẩm đã được staff duyệt - chờ admin duyệt
+
+  // ==================== ADMIN API ====================
+  // 📋 Lấy danh sách sản phẩm đã được staff duyệt - chờ admin duyệt
+  // 📍 Endpoint: /products/seller/staff_approved/admin
+  // 👥 Users: Admin (cần đăng nhập + quyền ADMIN)
   async getStaffApprovedProducts() {
     try {
       const response = await apiClient.get(
@@ -453,14 +484,14 @@ const productService = {
       const backendMessage = error?.response?.data?.message || error?.message;
       return {
         success: false,
-        message: `Lỗi tải sản phẩm đã duyệt staff (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
+        message: backendMessage || "Không thể tải danh sách sản phẩm. Vui lòng thử lại sau.",
       };
     }
   },
 
-  // Admin duyệt sản phẩm
+  // ✅ Admin duyệt sản phẩm
+  // 📍 Endpoint: /products/{productId}/approve/admin
+  // 👥 Users: Admin (cần đăng nhập + quyền ADMIN)
   async approveProductByAdmin(productId) {
     try {
       const response = await apiClient.post(
@@ -477,14 +508,14 @@ const productService = {
       const backendMessage = error?.response?.data?.message || error?.message;
       return {
         success: false,
-        message: `Lỗi duyệt sản phẩm (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
+        message: backendMessage || "Không thể duyệt sản phẩm. Vui lòng thử lại sau.",
       };
     }
   },
 
-  // Admin từ chối sản phẩm
+  // ❌ Admin từ chối sản phẩm
+  // 📍 Endpoint: /products/{productId}/reject
+  // 👥 Users: Admin (cần đăng nhập + quyền ADMIN)
   async rejectProductByAdmin(productId, reason) {
     try {
       const response = await apiClient.post(`/products/${productId}/reject`, {
@@ -501,9 +532,7 @@ const productService = {
       const backendMessage = error?.response?.data?.message || error?.message;
       return {
         success: false,
-        message: `Lỗi từ chối sản phẩm (${status || "network"}): ${
-          backendMessage || "Không rõ"
-        }`,
+        message: backendMessage || "Không thể từ chối sản phẩm. Vui lòng thử lại sau.",
       };
     }
   },
